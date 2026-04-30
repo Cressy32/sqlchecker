@@ -623,7 +623,8 @@ private bool CheckDiskSectorSize()
                 if (parts.Length != 2)
                     continue;
 
-                if (int.TryParse(parts[1].Trim(), out int value))
+                int value;
+                if (int.TryParse(parts[1].Trim(), out value))
                 {
                     values.Add(value);
                 }
@@ -668,7 +669,7 @@ private bool CheckDiskSectorSize()
         return true; // do not block install on error
     }
 }
-            
+
         
         private int ExtractNumberFromLine(string line)
         {
