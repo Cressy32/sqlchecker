@@ -587,122 +587,89 @@ namespace SQLServerRequirementsChecker
 
         private string GetDotNetDetails() { return dotNetDetails; }
 
-        private bool CheckDiskSectorSize()
-        {
-            try
-            {
-                DriveInfo systemDrive = new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory));
-                string driveLetter = systemDrive.Name;
-                
-                List<string> failures = new List<string>();
-                bool allPass = true;
-                
-                try
-                {
-                    // Use fsutil to get detailed sector information
-                    System.Diagnostics.ProcessStartInfo psi = new System.Diagnostics.ProcessStartInfo();
-                    psi.FileName = "fsutil";
-                    psi.Arguments = "fsinfo sectorinfo " + driveLetter;
-                    psi.RedirectStandardOutput = true;
-                    psi.UseShellExecute = false;
-                    psi.CreateNoWindow = true;
-                    
-                    System.Diagnostics.Process process = System.Diagnostics.Process.Start(psi);
-                    string output = process.StandardOutput.ReadToEnd();
-                    process.WaitForExit();
-                    
-                    if (process.ExitCode == 0)
-                    {
-                        // Parse the output for the 4 critical values
-                        string[] lines = output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-                        
-                        foreach (string line in lines)
-                        {
-                            if (line.Contains("LogicalBytesPerSector"))
-                            {
-                                int value = ExtractNumberFromLine(line);
-                                if (value > 4096)
-                                {
-                                    allPass = false;
-                                    failures.Add("Logical: " + value);
-                                }
-                            }
-                            else if (line.Contains("PhysicalBytesPerSectorForAtomicity"))
-                            {
-                                int value = ExtractNumberFromLine(line);
-                                if (value > 4096)
-                                {
-                                    allPass = false;
-                                    failures.Add("Atomicity: " + value);
-                                }
-                            }
-                            else if (line.Contains("PhysicalBytesPerSectorForPerformance"))
-                            {
-                                int value = ExtractNumberFromLine(line);
-                                if (value > 4096)
-                                {
-                                    allPass = false;
-                                    failures.Add("Performance: " + value);
-                                }
-                            }
-                            else if (line.Contains("FileSystemEffectivePhysicalBytesPerSectorForAtomicity"))
-                            {
-                                int value = ExtractNumberFromLine(line);
-                                if (value > 4096)
-                                {
-                                    allPass = false;
-                                    failures.Add("FSEffective: " + value);
-                                }
-                            }
-                        }
-                        
-                        if (allPass)
-                        {
-                            sectorDetails = "All 4 sector values ≤ 4096 bytes";
-                            return true;
-                        }
-                        else
-                        {
-                            sectorDetails = string.Join(", ", failures) + " > 4096 - Apply registry fix";
-                            return false;
-                        }
-                    }
-                }
-                catch
-                {
-                    // If fsutil fails, fall back to basic WMI check
-                }
-                
-                // Fallback: Basic WMI check
-                using (ManagementObjectSearcher searcher = new ManagementObjectSearcher("SELECT * FROM Win32_DiskDrive"))
-                {
-                    foreach (ManagementObject disk in searcher.Get())
-                    {
-                        if (disk["BytesPerSector"] != null)
-                        {
-                            uint bytesPerSector = Convert.ToUInt32(disk["BytesPerSector"]);
-                            
-                            if (bytesPerSector > 4096)
-                            {
-                                sectorDetails = bytesPerSector + " bytes (max 4096) - Apply registry fix";
-                                return false;
-                            }
-                            
-                            sectorDetails = bytesPerSector + " bytes (basic check only)";
-                            return true;
-                        }
-                    }
-                }
+    
+private bool CheckDiskSectorSize()
+{
+    try
+    {
+        DriveInfo systemDrive =
+            new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory));
+        string driveLetter = systemDrive.Name;
 
-                sectorDetails = "Could not determine sector size";
-                return true; // Don't fail if we can't check
-            }
-            catch (Exception ex)
+        List<int> values = new List<int>();
+
+        var psi = new System.Diagnostics.ProcessStartInfo
+        {
+            FileName = "fsutil",
+            Arguments = "fsinfo sectorinfo " + driveLetter,
+            RedirectStandardOutput = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+
+        using (var process = System.Diagnostics.Process.Start(psi))
+        {
+            string output = process.StandardOutput.ReadToEnd();
+            process.WaitForExit();
+
+            foreach (string line in output.Split(
+                new[] { '\r', '\n' },
+                StringSplitOptions.RemoveEmptyEntries))
             {
-                sectorDetails = "Error: " + ex.Message;
-                return true; // Don't fail on error
+                if (!line.Contains(":"))
+                    continue;
+
+                string[] parts = line.Split(':');
+                if (parts.Length != 2)
+                    continue;
+
+                int value;
+                if (int.TryParse(parts[1].Trim(), out value))
+                {
+                    values.Add(value);
+                }
             }
         }
+
+        if (values.Count == 0)
+        {
+            sectorDetails = "Unable to read sector information";
+            return true; // do not block on read failure
+        }
+
+        int firstValue = values[0];
+
+        // Ensure all values are identical
+        foreach (int v in values)
+        {
+            if (v != firstValue)
+            {
+                sectorDetails =
+                    "Inconsistent sector sizes: " +
+                    string.Join(", ", values);
+                return false;
+            }
+        }
+
+        // Ensure value is not greater than 4096
+        if (firstValue > 4096)
+        {
+            sectorDetails =
+                firstValue + " bytes (must be ≤ 4096)";
+            return false;
+        }
+
+        sectorDetails =
+            "All sector sizes = " + firstValue + " bytes";
+        return true;
+    }
+    catch (Exception ex)
+    {
+        sectorDetails = "Error: " + ex.Message;
+        return true; // do not block install on error
+    }
+}
+
         
         private int ExtractNumberFromLine(string line)
         {
