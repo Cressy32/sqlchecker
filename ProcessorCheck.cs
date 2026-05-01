@@ -1,3 +1,4 @@
+
 using System;
 using System.Management;
 using System.Threading.Tasks;
@@ -57,23 +58,30 @@ namespace SQLServerRequirementsChecker
                         );
                     }
 
+                    // Option A: if the CPU name already includes "@ x.xxGHz", don't append again.
+                    string displayName;
+                    if (processorName.IndexOf("@") >= 0)
+                    {
+                        displayName = processorName;
+                    }
+                    else
+                    {
+                        displayName = string.Format("{0} @ {1:F2} GHz", processorName, speedGHz);
+                    }
+
                     if (speedGHz < 1.4)
                     {
                         return new CheckResult(
                             Name,
                             false,
-                            string.Format(
-                                "{0} @ {1:F2} GHz (below 1.4 GHz minimum)",
-                                processorName,
-                                speedGHz
-                            )
+                            displayName + " (below 1.4 GHz minimum)"
                         );
                     }
 
                     return new CheckResult(
                         Name,
                         true,
-                        string.Format("{0} @ {1:F2} GHz", processorName, speedGHz)
+                        displayName
                     );
                 }
                 catch (Exception ex)
