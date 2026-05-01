@@ -1,0 +1,27 @@
+# Build outputs
+*.exe
+*.dll
+*.pdb
+*.obj
+bin/
+obj/
+
+# Visual Studio / VS Code
+.vs/
+.vscode/
+
+# Signing / certificates / private keys (DO NOT COMMIT)
+*.pfx
+*.p12
+*.snk
+*.key
+
+# Optional: exported public certs (only commit if you really intend to)
+*.cer
+
+# Optional: local test fixtures (uncomment if you don't want these tracked)
+# sectorinfo_*.txt
+
+# Optional: logs
+*.log
+``

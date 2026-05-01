@@ -1,0 +1,5 @@
+LogicalBytesPerSector : 8192
+PhysicalBytesPerSectorForAtomicity : 8192
+PhysicalBytesPerSectorForPerformance : 8192
+FileSystemEffectivePhysicalBytesPerSectorForAtomicity : 8192
+FileSystemEffectivePhysicalBytesPerSectorForPerformance : 8192
