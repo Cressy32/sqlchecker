@@ -1,196 +1,155 @@
-# SQL Server 2019 Requirements Checker - GUI Version
+SQL Server 2019 Requirements Checker (WinForms GUI)
+A small Windows Forms GUI tool that checks whether a machine meets key prerequisites for installing/running SQL Server 2019.
+This repository contains source code + build script + assets. It is intended for internal use.
 
-This is a Windows Forms (GUI) version of the SQL Server requirements checker that looks like a professional installer window.
+WHAT IT DOES
+Runs a set of system checks and displays results in an installer-style window with:
 
-## Features
+Microsoft-blue gradient header
+Clear overall status: SYSTEM READY / REQUIREMENTS NOT MET
+Results shown in a scrollable list
+“Check Again” and “Close” actions
 
-- **Modern Windows Interface** - Looks like a professional installer
-- **Blue gradient header** - Microsoft-style design
-- **Progress bar** - Shows progress as checks run
-- **Color-coded results** - Green checkmarks for pass, red X for fail
-- **Scrollable results panel** - Easy to read all checks
-- **Summary panel** - Shows overall pass/fail status
-- **Re-check capability** - Run checks multiple times
 
-## How to Compile
+CHECKS INCLUDED
 
-### Option 1: Using PowerShell (Recommended)
-```powershell
-.\compile-gui.ps1
-```
+Operating System (Windows 10/11, 64-bit)
+Processor (Intel/AMD, minimum clock requirement)
+Memory (RAM)
+Disk Space (system drive)
+.NET Framework (4.6.2+)
+Disk Sector Size (STRICT) – most important check
+Pending Reboots
 
-### Option 2: Using Batch File
-```batch
+
+RUNS AS ADMINISTRATOR (REQUIRED)
+This tool requires Administrator by design because the Disk Sector Size check relies on:
+fsutil fsinfo sectorinfo C:
+On many environments this returns the correct sector values only when elevated.
+UAC elevation is enforced via app.manifest.
+
+BUILD / COMPILE
+Using the batch file:
+From the repo folder, run:
 compile-gui.bat
-```
+This will:
 
-**Both scripts automatically detect and include SQLServerChecker.ico if present!**
+Compile all *.cs files
+Embed the icon if SQLServerChecker.ico exists
+Embed app.manifest so the EXE always requests admin
 
-### Option 3: Manual Compilation
+Output:
 
-Without icon:
-```bash
-csc.exe /target:winexe /out:SQLServerCheckerGUI.exe SQLServerRequirementsCheckerGUI.cs /reference:System.Management.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll
-```
+SQLChecker.exe
 
-With icon:
-```bash
-csc.exe /target:winexe /out:SQLServerCheckerGUI.exe SQLServerRequirementsCheckerGUI.cs /reference:System.Management.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /win32icon:SQLServerChecker.ico
-```
+ICON NOTE:
+Windows Explorer sometimes caches icons. If it looks wrong:
 
-## Key Differences from Console Version
+delete the old EXE
+rebuild
+restart “Windows Explorer” from Task Manager
 
-1. **Target Type**: `/target:winexe` instead of `/target:exe`
-   - `winexe` = Windows GUI application (no console window)
-   - `exe` = Console application (command prompt window)
 
-2. **Additional References**:
-   - `System.Drawing.dll` - For colors, fonts, graphics
-   - `System.Windows.Forms.dll` - For the GUI components
+RUN
+Run the EXE normally:
 
-3. **Asynchronous Checks**: Uses `async/await` to keep UI responsive during checks
+Double-click SQLChecker.exe
+Accept the UAC prompt
 
-## Design Elements
 
-### Header
-- Gradient background (Microsoft blue: #0078D4)
-- Large title: "SQL Server 2019"
-- Subtitle: "System Requirements Checker"
+DISK SECTOR SIZE CHECK (STRICT)
+The sector-size check is strict:
 
-### Results Panel
-- Each check shown as a card with:
-  - Green ✓ or Red ✗ icon
-  - Check name in bold
-  - Details in gray text
-- Summary panel at bottom showing overall pass/fail
+FAIL if any relevant sector size is > 4096
+FAIL if values cannot be obtained / parsed
+Uses fsutil fsinfo sectorinfo when running normally
 
-### Buttons
-- **Start Check** - Blue button to begin verification
-- **Close** - Gray button to exit
+TESTING A FAIL (EMULATE 8192 SECTOR SIZE)
+To simulate a machine that fails sector size, place this file next to the EXE:
+sectorinfo_fail_8192.txt
+Example contents:
+LogicalBytesPerSector : 8192
+PhysicalBytesPerSectorForAtomicity : 8192
+PhysicalBytesPerSectorForPerformance : 8192
+FileSystemEffectivePhysicalBytesPerSectorForAtomicity : 8192
+FileSystemEffectivePhysicalBytesPerSectorForPerformance : 8192
+If the file exists beside SQLChecker.exe, the tool will use it as a test override and the Disk Sector Size check should fail.
+Optional override via environment variable:
+set SQLCHECKER_SECTORINFO_PATH=C:\path\to\sectorinfo_fail_8192.txt
+SQLChecker.exe
+To go back to normal behaviour:
+set SQLCHECKER_SECTORINFO_PATH=
+SQLChecker.exe
 
-## Distribution
+INTERNAL “PROFESSIONAL” SIGNING (FREE)
+WHY IT SHOWS “PUBLISHER: UNKNOWN”
+UAC shows “Unknown publisher” when the EXE is unsigned or signed by a certificate the machine doesn’t trust.
+For internal-only distribution, the free approach is:
 
-The compiled `SQLServerCheckerGUI.exe` can be distributed as a standalone file:
-- No installation required
-- Just double-click to run
-- Requires .NET Framework 4.6.2+ (already on most Windows 10/11 systems)
-- Run as Administrator for full checks (sector size, pending reboots)
+Create an internal/self-signed code-signing certificate
+Sign SQLChecker.exe
+Deploy the public cert to internal machines as trusted (Root + Trusted Publishers)
 
-## What It Checks
+SIGN USING POWERSHELL (NO SIGNTOOL REQUIRED)
+List code signing certificates:
+Get-ChildItem Cert:\CurrentUser\My |
+Where-Object { $_.EnhancedKeyUsageList.FriendlyName -contains "Code Signing" } |
+Select Subject, Thumbprint, NotAfter
+Sign the EXE using a thumbprint:
+$cert = Get-ChildItem Cert:\CurrentUser\My<THUMBPRINT>
+Set-AuthenticodeSignature -FilePath ".\SQLChecker.exe" -Certificate $cert
+Get-AuthenticodeSignature ".\SQLChecker.exe" | Format-List
+TRUST THE CERTIFICATE (REMOVES “UNKNOWN PUBLISHER” ON THAT MACHINE)
+Export the public cert:
+Export-Certificate -Cert $cert -FilePath ".\SQLCheckerSigning.cer"
+Then run PowerShell as Administrator and trust it in Local Machine stores:
+certutil -addstore -f "Root" ".\SQLCheckerSigning.cer"
+certutil -addstore -f "TrustedPublisher" ".\SQLCheckerSigning.cer"
+For enterprise rollout, deploy the .cer via GPO/Intune to those stores.
 
-Same 7 checks as console version:
-1. Operating System (Windows 10/11, Server 2016+)
-2. Processor (Intel/AMD, 1.4 GHz+)
-3. Memory (1 GB minimum, 4 GB recommended)
-4. Disk Space (6 GB free)
-5. .NET Framework (4.6.2+)
-6. Disk Sector Size (≤ 4096 bytes)
-7. Pending Reboots
+REPO HYGIENE
+Recommended:
+Commit:
 
-## Technical Details
+*.cs sources
+compile-gui.bat
+app.manifest
+SQLServerChecker.ico
+README.md
+test fixtures (optional)
 
-### Main Components
+Do NOT commit:
 
-**Form (MainForm)**
-- Size: 700x600 pixels
-- Fixed size (not resizable)
-- Centered on screen
+SQLChecker.exe (build output)
+*.pfx (private key / signing secret)
+build folders (bin/, obj/)
 
-**Panels**
-- Header panel: 700x80, blue gradient
-- Content panel: 700x420, white background
-- Results panel: 640x310, scrollable, light gray background
+A .gitignore is included to prevent common mistakes.
 
-**Controls**
-- ProgressBar: Shows check progress (0-7)
-- Labels: For titles and status
-- Buttons: Start check, Close
-- Panels: Container for results
+TROUBLESHOOTING
+Disk Sector Size fails:
 
-### Threading
+Confirm you accepted UAC (must run elevated)
+Test manually:
+fsutil fsinfo sectorinfo C:
 
-The GUI uses `async/await` to run checks on a background thread:
-```csharp
-private async void CheckButton_Click(object sender, EventArgs e)
-{
-    await Task.Run(() => RunAllChecks());
-}
-```
+Icon missing / wrong:
 
-This prevents the UI from freezing while checks run.
+Delete old SQLChecker.exe, rebuild, restart Windows Explorer
 
-### Cross-Thread UI Updates
+Signed but still “Unknown publisher”:
 
-Since checks run on a background thread, we use `Invoke` to update UI elements:
-```csharp
-if (statusLabel.InvokeRequired)
-{
-    statusLabel.Invoke(new Action(() => statusLabel.Text = message));
-}
-```
+The EXE may be signed, but the certificate isn’t trusted on that machine
+Install the .cer into Trusted Root + Trusted Publishers (Local Machine)
 
-## Comparison: Console vs GUI
 
-| Feature | Console | GUI |
-|---------|---------|-----|
-| Window Type | Command prompt | Windows Form |
-| User Interaction | Press key to start | Click button |
-| Results Display | Text with colors | Cards with icons |
-| Progress Indicator | Text messages | Progress bar |
-| File Size | ~15 KB | ~20 KB |
-| Use Case | Automation, scripts | End users |
+FILES YOU SHOULD EXPECT IN THE REPO
 
-## When to Use Each Version
-
-**Use Console Version:**
-- Running from scripts
-- Automation/deployment tools
-- Server environments (no GUI)
-- Quick command-line checks
-
-**Use GUI Version:**
-- End user computers
-- Desktop environments
-- Better visual presentation
-- Users unfamiliar with command line
-
-## Adding an Icon
-
-The compilation scripts automatically detect and use `SQLServerChecker.ico` if it exists in the same folder.
-
-**To create the icon:**
-
-1. Open `icon-generator.html` in a web browser
-2. Click "Download 256x256 PNG"
-3. Go to https://convertio.co/png-ico/ (or any PNG to ICO converter)
-4. Upload the PNG file
-5. Select these sizes to include: 256, 128, 64, 48, 32, 16
-6. Download the .ico file
-7. Save it as `SQLServerChecker.ico` in the same folder as the source files
-8. Run `compile-gui.ps1` again
-
-The script will automatically detect the icon and include it in the compilation!
-
-## Troubleshooting
-
-**"System.Windows.Forms not found"**
-- Ensure you're referencing the DLL: `/reference:System.Windows.Forms.dll`
-- It's included with .NET Framework
-
-**GUI doesn't appear**
-- Make sure you used `/target:winexe` not `/target:exe`
-- Check you didn't get compilation errors
-
-**"Access Denied" on some checks**
-- Right-click → Run as Administrator
-- Some checks need elevated privileges
-
-## Future Enhancements
-
-Potential improvements:
-- Save report to file (HTML, PDF)
-- Export results to clipboard
-- Detailed view button for each check
-- System specifications summary
-- Compare against different SQL Server versions
-- Automatic fixes for some issues (e.g., trigger Windows Update)
+SQLCheckerGUI.cs (UI)
+Program.cs (entry point)
+CheckResult.cs, ISystemCheck.cs, SystemUtils.cs
+*Check.cs (individual checks)
+compile-gui.bat (build script)
+app.manifest (forces admin)
+SQLServerChecker.ico (icon)
+sectorinfo_fail_8192.txt (optional test fixture)
